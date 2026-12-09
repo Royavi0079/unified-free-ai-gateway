@@ -19,7 +19,7 @@ MASTER_KEY = os.getenv("MASTER_API_KEY", "default-secret-key")
 
 FALLBACK_MODELS = [
     "groq/llama-3.3-70b-versatile",
-    "gemini/gemini-2.5-flash",
+    "gemini/gemini-3.5-flash-lite",
     "openrouter/meta-llama/llama-3.3-70b-instruct:free"
 ]
 
