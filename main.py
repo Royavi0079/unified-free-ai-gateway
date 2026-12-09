@@ -1,9 +1,11 @@
 import os
+import json
 import litellm
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Optional, Union, Any
 from litellm import completion
 
 litellm.drop_params = True
@@ -28,12 +30,13 @@ FALLBACK_MODELS = [
 
 class Message(BaseModel):
     role: str
-    content: str
+    content: Union[str, List[Any]]
 
 class ChatRequest(BaseModel):
     model: Optional[str] = "auto-free"
     messages: List[Message]
     temperature: Optional[float] = 0.7
+    stream: Optional[bool] = False
 
 @app.get("/")
 def home():
@@ -49,12 +52,26 @@ async def chat_completions(request: ChatRequest, authorization: Optional[str] = 
 
     for model_name in FALLBACK_MODELS:
         try:
-            response = completion(
-                model=model_name,
-                messages=messages_dict,
-                temperature=request.temperature
-            )
-            return response
+            if request.stream:
+                response = completion(
+                    model=model_name,
+                    messages=messages_dict,
+                    temperature=request.temperature,
+                    stream=True
+                )
+                def event_stream():
+                    for chunk in response:
+                        yield f"data: {json.dumps(chunk.model_dump())}\n\n"
+                    yield "data: [DONE]\n\n"
+
+                return StreamingResponse(event_stream(), media_type="text/event-stream")
+            else:
+                response = completion(
+                    model=model_name,
+                    messages=messages_dict,
+                    temperature=request.temperature
+                )
+                return response
         except Exception as e:
             errors.append(f"{model_name} failed: {str(e)}")
             continue
