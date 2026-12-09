@@ -1,80 +1,65 @@
-import os
-import json
-import litellm
-from fastapi import FastAPI, HTTPException, Header
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+# --- GODOT REMOTE 3D BUILDER ---
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
-from typing import List, Optional, Union, Any
-from litellm import completion
+import httpx, os
 
-litellm.drop_params = True
+latest_godot_code = ""
 
-app = FastAPI(title="Unified Free AI API Gateway")
+class GodotPrompt(BaseModel):
+    prompt: str
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+@app.get("/builder", response_class=HTMLResponse)
+async def godot_builder_ui():
+    return """
+    <html>
+    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+    <body style="font-family:sans-serif; background:#121212; color:#fff; padding:20px; text-align:center;">
+        <h2>Remote Godot 3D Builder</h2>
+        <textarea id="p" rows="4" style="width:100%; font-size:16px; padding:12px; border-radius:8px;" placeholder="Type prompt: Create a green ground, a red car and 2 houses..."></textarea><br><br>
+        <button onclick="send()" style="width:100%; padding:15px; font-size:18px; background:#28a745; color:white; border:none; border-radius:8px;">Build in Godot</button>
+        <p id="st" style="margin-top:15px; color:#00ff88; font-weight:bold;"></p>
+        <script>
+        async function send() {
+            let txt = document.getElementById('p').value;
+            if(!txt) return;
+            document.getElementById('st').innerText = "Generating 3D code... (5-10 sec)";
+            let res = await fetch('/push_to_godot', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({prompt: txt})
+            });
+            let data = await res.json();
+            document.getElementById('st').innerText = data.status;
+        }
+        </script>
+    </body>
+    </html>
+    """
 
-MASTER_KEY = os.getenv("MASTER_API_KEY", "default-secret-key")
+@app.post("/push_to_godot")
+async def push_to_godot(req: GodotPrompt):
+    global latest_godot_code
+    sys_msg = "Output ONLY raw Godot 4 GDScript extending EditorScript with func _run() -> void. Get var root = EditorInterface.get_edited_scene_root(). Use MeshInstance3D with BoxMesh/SphereMesh/CylinderMesh and StandardMaterial3D. Set node.owner = root on all nodes. No markdown backticks."
+    port = os.getenv("PORT", "8000")
+    key = os.getenv("MASTER_API_KEY", "ABHAY_MALHOTRA0079")
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        r = await client.post(
+            f"http://127.0.0.1:{port}/v1/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": "gemini/gemini-3.5-flash-lite",
+                "messages": [{"role": "system", "content": sys_msg}, {"role": "user", "content": req.prompt}]
+            }
+        )
+        code = r.json()["choices"][0]["message"]["content"]
+        bt = chr(96) + chr(96) + chr(96)
+        latest_godot_code = code.replace(bt + "gdscript", "").replace(bt, "").strip()
+    return {"status": "Sent to Godot! It will appear on your 3D screen within 3 seconds."}
 
-FALLBACK_MODELS = [
-    "gemini/gemini-3.5-flash-lite",
-    "groq/llama-3.3-70b-versatile",
-    "openrouter/meta-llama/llama-3.3-70b-instruct:free"
-]
-
-class Message(BaseModel):
-    role: str
-    content: Union[str, List[Any]]
-
-class ChatRequest(BaseModel):
-    model: Optional[str] = "auto-free"
-    messages: List[Message]
-    temperature: Optional[float] = 0.7
-    stream: Optional[bool] = False
-
-@app.get("/")
-def home():
-    return {"status": "online", "message": "Unified Free AI Gateway is running!"}
-
-@app.post("/v1/chat/completions")
-async def chat_completions(request: ChatRequest, authorization: Optional[str] = Header(None)):
-    if not authorization or authorization.replace("Bearer ", "") != MASTER_KEY:
-        raise HTTPException(status_code=401, detail="Invalid Master API Key")
-
-    messages_dict = [msg.model_dump() for msg in request.messages]
-    errors = []
-
-    for model_name in FALLBACK_MODELS:
-        try:
-            if request.stream:
-                response = completion(
-                    model=model_name,
-                    messages=messages_dict,
-                    temperature=request.temperature,
-                    stream=True
-                )
-                def event_stream():
-                    for chunk in response:
-                        yield f"data: {json.dumps(chunk.model_dump())}\n\n"
-                    yield "data: [DONE]\n\n"
-
-                return StreamingResponse(event_stream(), media_type="text/event-stream")
-            else:
-                response = completion(
-                    model=model_name,
-                    messages=messages_dict,
-                    temperature=request.temperature
-                )
-                return response
-        except Exception as e:
-            errors.append(f"{model_name} failed: {str(e)}")
-            continue
-
-    raise HTTPException(status_code=503, detail={"message": "All free tiers exhausted", "errors": errors})
+@app.get("/pull_godot_code")
+async def pull_godot_code():
+    global latest_godot_code
+    temp = latest_godot_code
+    latest_godot_code = ""
+    return {"code": temp}
     
