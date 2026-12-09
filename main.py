@@ -1,9 +1,12 @@
 import os
+import litellm
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 from litellm import completion
+
+litellm.drop_params = True
 
 app = FastAPI(title="Unified Free AI API Gateway")
 
@@ -18,8 +21,8 @@ app.add_middleware(
 MASTER_KEY = os.getenv("MASTER_API_KEY", "default-secret-key")
 
 FALLBACK_MODELS = [
-    "groq/llama-3.3-70b-versatile",
     "gemini/gemini-3.5-flash-lite",
+    "groq/llama-3.3-70b-versatile",
     "openrouter/meta-llama/llama-3.3-70b-instruct:free"
 ]
 
