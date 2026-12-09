@@ -1,10 +1,19 @@
 import os
 from fastapi import FastAPI, HTTPException, Header
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Optional
 from litellm import completion
 
 app = FastAPI(title="Unified Free AI API Gateway")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 MASTER_KEY = os.getenv("MASTER_API_KEY", "default-secret-key")
 
@@ -48,4 +57,4 @@ async def chat_completions(request: ChatRequest, authorization: Optional[str] = 
             continue
 
     raise HTTPException(status_code=503, detail={"message": "All free tiers exhausted", "errors": errors})
-  
+    
